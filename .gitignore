@@ -1,0 +1,18 @@
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+
+# Test & coverage
+*.test
+*.out
+
+# Environment variables
+.env
+
+# IDE
+.vscode/
+.idea/
+.DS_Store

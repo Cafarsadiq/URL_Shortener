@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>URL Shortener</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>URL Shortener</h1>
+    <p class="subtitle">Paste a long link below to make it shorter</p>
+
+    <form method="POST" action="/shorten">
+      <input
+        type="text"
+        name="url"
+        placeholder="https://example.com"
+        value="{{.Original}}"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        required
+      >
+      <button type="submit">Shorten</button>
+    </form>
+
+    {{if .Error}}
+      <div class="error">{{.Error}}</div>
+    {{end}}
+
+    {{if .Short}}
+      <div class="result">
+        <div class="result-link">
+          <a id="short-url" href="{{.Short}}" target="_blank" rel="noopener noreferrer">{{.Short}}</a>
+        </div>
+        <button type="button" class="copy-btn" id="copy-btn">Copy</button>
+      </div>
+    {{end}}
+  </main>
+</body>
+</html>
