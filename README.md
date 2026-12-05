@@ -19,8 +19,9 @@ A lightweight, fast URL shortener web application built with Go standard library
 ### Run locally
 1. Clone the repository:
    ```bash
-   git clone https://github.com
-   cd url-shortener
+   git clone https://github.com/Cafarsadiq/URL_Shortener.git
+   cd URL_Shortener
+
    ```
 2. Start the server:
    ```bash
