@@ -46,17 +46,16 @@ func (h *Handler) index(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) shorten(w http.ResponseWriter, r *http.Request) {
-	// Ограничиваем размер формы, чтобы не забили память
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<10) // 10 KB
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<10) 
 
 	if err := r.ParseForm(); err != nil {
-		h.render(w, http.StatusBadRequest, PageData{Error: "Некорректный запрос или слишком длинный URL"})
+		h.render(w, http.StatusBadRequest, PageData{Error: "Invalid request or URL too long"})
 		return
 	}
 
 	rawURL := strings.TrimSpace(r.FormValue("url"))
 	if rawURL == "" {
-		h.render(w, http.StatusBadRequest, PageData{Error: "Введите ссылку"})
+		h.render(w, http.StatusBadRequest, PageData{Error: "Enter a link"})
 		return
 	}
 
@@ -72,7 +71,7 @@ func (h *Handler) shorten(w http.ResponseWriter, r *http.Request) {
 	code, err := h.repo.Save(validURL)
 	if err != nil {
 		h.log.Error("save url error", "err", err, "url", validURL)
-		h.render(w, http.StatusInternalServerError, PageData{Error: "Что-то пошло не так, попробуйте позже"})
+		h.render(w, http.StatusInternalServerError, PageData{Error: "Something went wrong, please try again later"})
 		return
 	}
 
