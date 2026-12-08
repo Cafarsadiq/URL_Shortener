@@ -1,37 +1,38 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"html/template"
-	"log/slog"
 	"net/http"
+	"html/template"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
-
-	apphttp "URL/http"
+    "log/slog"
+	
+    "URL/handlers"
 	"URL/internal"
 )
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	port := envOrDefault("PORT", "8089")
-	baseURL := envOrDefault("BASE_URL", "http://localhost:"+port)
+	port := cmp.Or(os.Getenv("PORT"), "8080")
+	baseURL := cmp.Or(os.Getenv("BASE_URL"), "http://localhost:"+port)
 
 	tmpl, err := template.ParseFiles("web/index.html")
 	if err != nil {
-		logger.Error("failed to parse template", "err", err)
+		log.Error("parse template error", "err", err)
 		os.Exit(1)
 	}
 
 	store := internal.NewMemoryStore()
-	handler := apphttp.NewHandler(store, tmpl, baseURL, logger)
+	h := handlers.NewHandler(store, tmpl, baseURL, log)
 
 	mux := http.NewServeMux()
-	handler.RegisterRoutes(mux)
+	h.RegisterRoutes(mux)
 
 	srv := &http.Server{
 		Addr:         ":" + port,
@@ -41,31 +42,25 @@ func main() {
 		IdleTimeout:  60 * time.Second,
 	}
 
+	// Запускаем сервер в фоне, чтобы не блокировать обработку сигналов ОС
 	go func() {
-		logger.Info("starting server", "port", port, "base_url", baseURL)
+		log.Info("server started", "addr", srv.Addr, "base_url", baseURL)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server error", "err", err)
+			log.Error("listen and serve error", "err", err)
 			os.Exit(1)
 		}
 	}()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
 
-	logger.Info("shutting down server...")
+	log.Info("shutting down...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
-		logger.Error("forced shutdown", "err", err)
+		log.Error("server shutdown error", "err", err)
 	}
-}
-
-func envOrDefault(key, def string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return def
 }

@@ -1,21 +1,20 @@
 package internal
 
 import (
-	"crypto/rand"
 	"errors"
-	"math/big"
+	"math/rand/v2"
 	"sync"
 )
 
 const (
-	alphabet   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	codeLength = 6
+	charset    = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	codeLen    = 6
 	maxRetries = 10
 )
 
 var (
 	ErrNotFound = errors.New("url not found")
-	ErrGenerate = errors.New("could not generate unique code")
+	ErrGenerate = errors.New("failed to generate unique code")
 )
 
 type Repository interface {
@@ -38,12 +37,8 @@ func (s *MemoryStore) Save(originalURL string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for i := 0; i < maxRetries; i++ {
-		code, err := randomString(codeLength)
-		if err != nil {
-			return "", err
-		}
-
+	for range maxRetries {
+		code := generateCode(codeLen)
 		if _, exists := s.urls[code]; !exists {
 			s.urls[code] = originalURL
 			return code, nil
@@ -57,25 +52,18 @@ func (s *MemoryStore) Get(code string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	originalURL, ok := s.urls[code]
+	u, ok := s.urls[code]
 	if !ok {
 		return "", ErrNotFound
 	}
 
-	return originalURL, nil
+	return u, nil
 }
 
-func randomString(n int) (string, error) {
+func generateCode(n int) string {
 	b := make([]byte, n)
-	max := big.NewInt(int64(len(alphabet)))
-
 	for i := range b {
-		num, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
-		b[i] = alphabet[num.Int64()]
+		b[i] = charset[rand.IntN(len(charset))]
 	}
-
-	return string(b), nil
+	return string(b)
 }

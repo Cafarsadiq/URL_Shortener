@@ -1,4 +1,4 @@
-package http
+package handlers
 
 import (
 	"errors"
@@ -11,8 +11,6 @@ import (
 	"URL/internal"
 )
 
-const maxBodySize = 10 * 1024 // 10 KB
-
 type PageData struct {
 	Short    string
 	Original string
@@ -23,46 +21,46 @@ type Handler struct {
 	repo    internal.Repository
 	tmpl    *template.Template
 	baseURL string
-	logger  *slog.Logger
+	log     *slog.Logger
 }
 
-func NewHandler(repo internal.Repository, tmpl *template.Template, baseURL string, logger *slog.Logger) *Handler {
+func NewHandler(repo internal.Repository, tmpl *template.Template, baseURL string, log *slog.Logger) *Handler {
 	return &Handler{
 		repo:    repo,
 		tmpl:    tmpl,
-		baseURL: strings.TrimRight(baseURL, "/"),
-		logger:  logger,
+		baseURL: strings.TrimSuffix(baseURL, "/"),
+		log:     log,
 	}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", h.home)
+	mux.HandleFunc("GET /{$}", h.index)
 	mux.HandleFunc("POST /shorten", h.shorten)
 	mux.HandleFunc("GET /{code}", h.redirect)
 
-	fs := http.FileServer(http.Dir("web"))
-	mux.Handle("GET /static/", http.StripPrefix("/static/", fs))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("web"))))
 }
 
-func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) index(w http.ResponseWriter, r *http.Request) {
 	h.render(w, http.StatusOK, PageData{})
 }
 
 func (h *Handler) shorten(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	// Ограничиваем размер формы, чтобы не забили память
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<10) // 10 KB
 
 	if err := r.ParseForm(); err != nil {
-		h.render(w, http.StatusBadRequest, PageData{Error: "Request body is too large or invalid"})
+		h.render(w, http.StatusBadRequest, PageData{Error: "Некорректный запрос или слишком длинный URL"})
 		return
 	}
 
 	rawURL := strings.TrimSpace(r.FormValue("url"))
 	if rawURL == "" {
-		h.render(w, http.StatusBadRequest, PageData{Error: "Please enter a URL"})
+		h.render(w, http.StatusBadRequest, PageData{Error: "Введите ссылку"})
 		return
 	}
 
-	validURL, err := validateURL(rawURL)
+	validURL, err := parseAndValidateURL(rawURL)
 	if err != nil {
 		h.render(w, http.StatusBadRequest, PageData{
 			Original: rawURL,
@@ -73,13 +71,13 @@ func (h *Handler) shorten(w http.ResponseWriter, r *http.Request) {
 
 	code, err := h.repo.Save(validURL)
 	if err != nil {
-		h.logger.Error("failed to save url", "err", err)
-		h.render(w, http.StatusInternalServerError, PageData{Error: "Internal server error"})
+		h.log.Error("save url error", "err", err, "url", validURL)
+		h.render(w, http.StatusInternalServerError, PageData{Error: "Что-то пошло не так, попробуйте позже"})
 		return
 	}
 
 	shortURL := h.baseURL + "/" + code
-	h.logger.Info("url shortened", "code", code, "url", validURL)
+	h.log.Info("created short url", "code", code)
 
 	h.render(w, http.StatusOK, PageData{
 		Original: validURL,
@@ -89,10 +87,6 @@ func (h *Handler) shorten(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) redirect(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
-	if code == "" {
-		http.NotFound(w, r)
-		return
-	}
 
 	target, err := h.repo.Get(code)
 	if err != nil {
@@ -100,8 +94,8 @@ func (h *Handler) redirect(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		h.logger.Error("failed to get url", "code", code, "err", err)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		h.log.Error("get url error", "code", code, "err", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 
@@ -113,27 +107,20 @@ func (h *Handler) render(w http.ResponseWriter, status int, data PageData) {
 	w.WriteHeader(status)
 
 	if err := h.tmpl.ExecuteTemplate(w, "index.html", data); err != nil {
-		h.logger.Error("failed to render template", "err", err)
+		h.log.Error("template render failed", "err", err)
 	}
 }
 
-func validateURL(raw string) (string, error) {
-	if !strings.Contains(raw, "://") {
+func parseAndValidateURL(raw string) (string, error) {
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
 		raw = "https://" + raw
 	}
 
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "", errors.New("invalid URL format")
-	}
-
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", errors.New("only http and https protocols are supported")
-	}
-
-	if !strings.Contains(u.Host, ".") {
-		return "", errors.New("invalid domain name")
+	u, err := url.ParseRequestURI(raw)
+	if err != nil || u.Host == "" || !strings.Contains(u.Host, ".") {
+		return "", errors.New("invalid link address")
 	}
 
 	return u.String(), nil
 }
+
